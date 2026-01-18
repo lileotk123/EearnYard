@@ -136,11 +136,6 @@ const AdminPortal: React.FC<AdminPortalProps> = ({
         }
         return u;
       }));
-      // Alert happens after state update triggers re-render conceptually, 
-      // but here we just alert based on what we *are* doing.
-      // We flip the logic for the alert message since we just flipped the state in the setter (async),
-      // but effectively we know what we just did.
-      // Actually simpler: just alert based on the *intent*.
     }
   };
 
@@ -305,6 +300,7 @@ const AdminPortal: React.FC<AdminPortalProps> = ({
                                 <div className="flex gap-2 mt-1">
                                   <span className="text-[9px] bg-slate-100 px-2 py-0.5 rounded text-slate-500 font-bold">Ref Earnings: ${user.referralEarnings || 0}</span>
                                   <span className={`text-[9px] px-2 py-0.5 rounded font-bold ${user.walletBalance < 0 ? 'bg-red-100 text-red-600' : 'bg-emerald-100 text-emerald-600'}`}>Wallet: ${user.walletBalance.toFixed(2)}</span>
+                                  <span className="text-[9px] px-2 py-0.5 rounded font-bold bg-indigo-100 text-indigo-600">Vault: ${(user.vaultBalance || 0).toFixed(2)}</span>
                                 </div>
                             </div>
                         </div>

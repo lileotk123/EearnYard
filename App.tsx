@@ -31,11 +31,11 @@ const App: React.FC = () => {
     notifications: [
       `Welcome to EarnYard`,
       "Referral Program: Earn $1 when friends deposit $1+.",
-      "Daily 2% boost active on unused funds."
+      "Daily 2% boost active on vaulted funds."
     ],
     autoAdminActive: false,
     maintenanceMode: false,
-    activeAd: { id: 'default-1', title: 'Passive Income', content: 'Deposit and earn 2% daily just keeping funds unused.', ctaText: 'Deposit', rewardAmount: 0, isActive: true }
+    activeAd: { id: 'default-1', title: 'Passive Income', content: 'Stake funds in your Vault to earn 2% daily.', ctaText: 'Open Vault', rewardAmount: 0, isActive: true }
   });
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -93,6 +93,7 @@ const App: React.FC = () => {
 
   // Vault State
   const [showVaultModal, setShowVaultModal] = useState(false);
+  const [vaultAmountInput, setVaultAmountInput] = useState('');
 
   // Active Transaction Session
   const [activeSession, setActiveSession] = useState<ApprovalRequest | null>(null);
@@ -117,7 +118,7 @@ const App: React.FC = () => {
   const slides = [
     { title: "Earn Daily", desc: "Complete simple digital tasks and watch your balance grow instantly.", icon: "fa-coins", color: "from-emerald-500 to-teal-600" },
     { title: "Quick Withdrawals", desc: "Seamlessly withdraw your earnings directly to Mobile Money or Crypto.", icon: "fa-money-bill-transfer", color: "from-blue-600 to-indigo-600" },
-    { title: "Daily Interest", desc: "Hold funds in your Yard and earn a guaranteed 2% daily boost.", icon: "fa-chart-line", color: "from-violet-600 to-purple-600" },
+    { title: "Daily Interest", desc: "Stake funds in your Vault and earn a guaranteed 2% daily boost.", icon: "fa-chart-line", color: "from-violet-600 to-purple-600" },
     { title: "Creator Hub", desc: "Deploy your own tasks and drive engagement to your projects.", icon: "fa-rocket", color: "from-orange-500 to-red-500" }
   ];
 
@@ -204,7 +205,7 @@ const App: React.FC = () => {
     }
 
     const newUser: User = { 
-      id: 'u' + (users.length + 100), name: emailInput.split('@')[0], email: emailInput, password: passwordInput, walletBalance: 0, 
+      id: 'u' + (users.length + 100), name: emailInput.split('@')[0], email: emailInput, password: passwordInput, walletBalance: 0, vaultBalance: 0,
       isBanned: false, isFrozen: false, role: 'user', createdAt: new Date().toISOString(), lastInterestHarvest: new Date().toISOString(),
       referralCode: 'REF-' + Math.random().toString(36).substr(2, 6).toUpperCase(), referredBy: refBy
     };
@@ -218,7 +219,7 @@ const App: React.FC = () => {
       const updatedUser = users.find(u => u.id === currentUser.id);
       if (updatedUser) {
         if (updatedUser.isBanned) { handleLogout(); alert("SECURITY PROTOCOL: Node struck from grid."); return; }
-        if (updatedUser.walletBalance !== currentUser.walletBalance || updatedUser.isFrozen !== currentUser.isFrozen || updatedUser.role !== currentUser.role || updatedUser.isCreator !== currentUser.isCreator) {
+        if (updatedUser.walletBalance !== currentUser.walletBalance || updatedUser.vaultBalance !== currentUser.vaultBalance || updatedUser.isFrozen !== currentUser.isFrozen || updatedUser.role !== currentUser.role || updatedUser.isCreator !== currentUser.isCreator) {
           setCurrentUser(updatedUser);
         }
       }
@@ -228,20 +229,26 @@ const App: React.FC = () => {
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [aiMessages]);
   useEffect(() => { sessionChatRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [activeSession?.messages]);
 
+  // INTEREST LOGIC - Applied to Vault Balance
   useEffect(() => {
-    if (currentUser && currentUser.walletBalance > 0 && !currentUser.isFrozen) {
+    if (currentUser && currentUser.vaultBalance > 0 && !currentUser.isFrozen) {
       const now = new Date();
       const lastHarvest = currentUser.lastInterestHarvest ? new Date(currentUser.lastInterestHarvest) : new Date(currentUser.createdAt);
       const diffHours = (now.getTime() - lastHarvest.getTime()) / (1000 * 60 * 60);
       if (diffHours >= 24) {
         const days = Math.floor(diffHours / 24);
-        let totalBoost = 0; let tempBalance = currentUser.walletBalance;
-        for (let i = 0; i < days; i++) { let dailyBoost = Math.min(tempBalance * config.dailyInterestRate, 10); totalBoost += dailyBoost; tempBalance += dailyBoost; }
+        let totalBoost = 0; let tempBalance = currentUser.vaultBalance;
+        for (let i = 0; i < days; i++) { 
+            let dailyBoost = Math.min(tempBalance * config.dailyInterestRate, 10); 
+            totalBoost += dailyBoost; 
+            tempBalance += dailyBoost; 
+        }
+        // Interest is paid into wallet balance (Liquid)
         setUsers(prev => prev.map(u => u.id === currentUser.id ? { ...u, walletBalance: u.walletBalance + totalBoost, lastInterestHarvest: now.toISOString() } : u));
         alert(`Daily Protocol Boost: $${totalBoost.toFixed(2)} added to your wallet.`);
       }
     }
-  }, [currentUser?.id, currentUser?.isFrozen, config.dailyInterestRate]);
+  }, [currentUser?.id, currentUser?.isFrozen, currentUser?.vaultBalance, config.dailyInterestRate]);
 
   const handleAuthAction = (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,6 +367,37 @@ const App: React.FC = () => {
       id: 'WDR-' + Math.random().toString(36).substr(2, 6).toUpperCase(), userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email, type: 'withdrawal', amount: amount, status: 'pending', feeAmount: amount * 0.05, withdrawalMethod: withdrawNetwork, withdrawalAddress: withdrawAddress, accountName: withdrawName, createdAt: new Date().toISOString(), messages: [{ senderId: 'system', senderName: 'System', text: `Withdrawal initiated.`, timestamp: new Date().toISOString() }]
     };
     setApprovals(prev => [newReq, ...prev]); setShowWithdrawalModal(false); alert("Withdrawal Request Sent.");
+  };
+  
+  // VAULT HANDLERS
+  const handleDepositToVault = () => {
+    if (!currentUser) return;
+    const amount = parseFloat(vaultAmountInput);
+    if (!amount || amount <= 0) return alert("Invalid amount");
+    if (currentUser.walletBalance < amount) return alert("Insufficient wallet balance");
+    
+    setUsers(prev => prev.map(u => u.id === currentUser.id ? { 
+        ...u, 
+        walletBalance: u.walletBalance - amount,
+        vaultBalance: (u.vaultBalance || 0) + amount
+    } : u));
+    setVaultAmountInput('');
+    alert(`Staked $${amount.toFixed(2)} in Vault.`);
+  };
+
+  const handleWithdrawFromVault = () => {
+    if (!currentUser) return;
+    const amount = parseFloat(vaultAmountInput);
+    if (!amount || amount <= 0) return alert("Invalid amount");
+    if ((currentUser.vaultBalance || 0) < amount) return alert("Insufficient staked funds");
+    
+    setUsers(prev => prev.map(u => u.id === currentUser.id ? { 
+        ...u, 
+        walletBalance: u.walletBalance + amount,
+        vaultBalance: (u.vaultBalance || 0) - amount
+    } : u));
+    setVaultAmountInput('');
+    alert(`Unstaked $${amount.toFixed(2)} to Wallet.`);
   };
 
   const handleSendSessionMessage = () => {
@@ -554,7 +592,60 @@ const App: React.FC = () => {
       </main>
 
       {/* Overlays */}
-      {/* 1. Transaction Chat */}
+      {/* 7. Vault Modal */}
+      {showVaultModal && (
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[300] flex items-center justify-center p-4">
+           <div className={`max-w-xs w-full p-6 rounded-[2.5rem] shadow-2xl relative animate-in zoom-in duration-300 ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
+              <button onClick={() => setShowVaultModal(false)} className="absolute top-6 right-6 text-slate-400"><i className="fas fa-times"></i></button>
+              
+              <div className="text-center mb-6">
+                 <div className="w-16 h-16 bg-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl text-white shadow-lg shadow-indigo-600/20"><i className="fas fa-vault"></i></div>
+                 <h3 className="text-xl font-black uppercase tracking-tighter">Growth Vault</h3>
+                 <p className="text-[9px] font-black text-indigo-500 uppercase tracking-widest">Staking Protocol</p>
+              </div>
+
+              <div className={`p-5 rounded-2xl border mb-4 relative overflow-hidden ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-100'}`}>
+                  <div className="flex justify-between items-end mb-2 relative z-10">
+                     <div>
+                        <p className="text-[9px] font-black uppercase text-slate-400">Staked Balance</p>
+                        <p className="text-2xl font-black tracking-tight text-indigo-400">${currentUser?.vaultBalance?.toFixed(2) || '0.00'}</p>
+                     </div>
+                     <div className="text-right">
+                         <p className="text-[9px] font-black uppercase text-slate-400">Wallet Available</p>
+                         <p className="text-lg font-black text-emerald-500">${currentUser?.walletBalance.toFixed(2)}</p>
+                     </div>
+                  </div>
+                  <div className="h-1 w-full bg-slate-200/20 rounded-full overflow-hidden relative z-10 mb-2">
+                      <div className="h-full bg-emerald-500 animate-pulse" style={{ width: `${Math.min(((Date.now() - new Date(currentUser?.lastInterestHarvest || currentUser?.createdAt || Date.now()).getTime()) / (24 * 60 * 60 * 1000)) * 100, 100)}%` }}></div>
+                  </div>
+                  <p className="text-[8px] font-bold text-slate-400 text-right">
+                      Next Harvest: {(() => {
+                          const last = new Date(currentUser?.lastInterestHarvest || currentUser?.createdAt || Date.now()).getTime();
+                          const next = last + (24 * 60 * 60 * 1000);
+                          const diff = next - Date.now();
+                          const hours = Math.floor(diff / (1000 * 60 * 60));
+                          const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+                          return diff > 0 ? `${hours}h ${mins}m` : 'Ready to Harvest';
+                      })()}
+                  </p>
+              </div>
+
+              <div className="space-y-3">
+                  <input type="number" placeholder="Amount ($)" value={vaultAmountInput} onChange={e => setVaultAmountInput(e.target.value)} className={`w-full p-4 rounded-xl font-black text-center text-lg outline-none border ${isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`} />
+                  <div className="grid grid-cols-2 gap-2">
+                      <button onClick={handleDepositToVault} className="py-4 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase shadow-lg hover:bg-indigo-700">Stake Funds</button>
+                      <button onClick={handleWithdrawFromVault} className={`py-4 rounded-xl font-black text-xs uppercase border ${isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-600'}`}>Unstake</button>
+                  </div>
+              </div>
+
+              <p className="text-[9px] text-slate-500 text-center leading-relaxed mt-4 px-2">
+                 Staked funds earn daily interest. Unstaked funds are returned to your main wallet instantly.
+              </p>
+           </div>
+        </div>
+      )}
+
+      {/* Transaction Chat */}
       {activeSession && activeSession.messages && (
         <div className="fixed inset-0 bg-slate-950/95 backdrop-blur-xl z-[300] flex items-center justify-center p-4">
            <div className={`max-w-xs w-full rounded-[2.5rem] flex flex-col shadow-2xl relative animate-in slide-in-from-bottom-5 duration-300 overflow-hidden h-[90vh] ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
@@ -566,7 +657,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Notifications */}
+      {/* Notifications */}
       {showNotificationModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[200] flex items-center justify-center p-4">
            <div className={`max-w-xs w-full p-6 rounded-[2rem] shadow-2xl relative animate-in zoom-in duration-200 ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
@@ -579,7 +670,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* 3. Ads */}
+      {/* Ads */}
       {showAd && config.activeAd.isActive && (
         <div className="fixed inset-0 bg-black/90 z-[400] flex items-center justify-center p-6">
            <div className="bg-white w-full max-w-sm rounded-[2.5rem] p-8 text-center relative overflow-hidden animate-in zoom-in duration-300">
@@ -595,7 +686,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* 4. Edit Profile */}
+      {/* Edit Profile */}
       {isEditingProfile && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[200] flex items-center justify-center p-4">
            <div className={`max-w-xs w-full p-6 rounded-[2rem] shadow-2xl relative ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
@@ -612,7 +703,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* 5. Create Task */}
+      {/* Create Task */}
       {isCreateTaskModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[200] flex items-center justify-center p-4">
            <div className={`max-w-xs w-full p-6 rounded-[2rem] shadow-2xl relative ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
@@ -634,7 +725,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* 6. Creator Activation */}
+      {/* Creator Activation */}
       {isCreatorRegModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[200] flex items-center justify-center p-4">
            <div className={`max-w-xs w-full p-8 rounded-[2.5rem] shadow-2xl relative text-center ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
@@ -645,64 +736,6 @@ const App: React.FC = () => {
                  <button onClick={() => setIsCreatorRegModalOpen(false)} className="flex-1 py-3 rounded-xl font-bold text-xs uppercase bg-slate-200 text-slate-500">Cancel</button>
                  <button onClick={handleCreatorRegSubmit} className="flex-1 py-3 rounded-xl font-black text-xs uppercase bg-blue-600 text-white shadow-lg">Activate</button>
               </div>
-           </div>
-        </div>
-      )}
-      
-      {/* 7. Vault Modal */}
-      {showVaultModal && (
-        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-[300] flex items-center justify-center p-4">
-           <div className={`max-w-xs w-full p-6 rounded-[2.5rem] shadow-2xl relative animate-in zoom-in duration-300 ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
-              <button onClick={() => setShowVaultModal(false)} className="absolute top-6 right-6 text-slate-400"><i className="fas fa-times"></i></button>
-              
-              <div className="text-center mb-6">
-                 <div className="w-16 h-16 bg-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl text-white shadow-lg shadow-indigo-600/20"><i className="fas fa-vault"></i></div>
-                 <h3 className="text-xl font-black uppercase tracking-tighter">Growth Vault</h3>
-                 <p className="text-[9px] font-black text-indigo-500 uppercase tracking-widest">Daily Compound Protocol</p>
-              </div>
-
-              <div className={`p-5 rounded-2xl border mb-4 relative overflow-hidden ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-100'}`}>
-                  <div className="flex justify-between items-end mb-2 relative z-10">
-                     <div>
-                        <p className="text-[9px] font-black uppercase text-slate-400">Staked Balance</p>
-                        <p className="text-2xl font-black tracking-tight">${currentUser?.walletBalance.toFixed(2)}</p>
-                     </div>
-                     <div className="text-right">
-                         <p className="text-[9px] font-black uppercase text-slate-400">Daily Rate</p>
-                         <p className="text-xl font-black text-emerald-500">{(config.dailyInterestRate * 100).toFixed(0)}%</p>
-                     </div>
-                  </div>
-                  <div className="h-1 w-full bg-slate-200/20 rounded-full overflow-hidden relative z-10">
-                      <div className="h-full bg-emerald-500 animate-pulse" style={{ width: `${Math.min(((Date.now() - new Date(currentUser?.lastInterestHarvest || currentUser?.createdAt || Date.now()).getTime()) / (24 * 60 * 60 * 1000)) * 100, 100)}%` }}></div>
-                  </div>
-                  <p className="text-[8px] font-bold text-slate-400 mt-2 text-right">
-                      Next Harvest: {(() => {
-                          const last = new Date(currentUser?.lastInterestHarvest || currentUser?.createdAt || Date.now()).getTime();
-                          const next = last + (24 * 60 * 60 * 1000);
-                          const diff = next - Date.now();
-                          const hours = Math.floor(diff / (1000 * 60 * 60));
-                          const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-                          return diff > 0 ? `${hours}h ${mins}m` : 'Ready to Harvest';
-                      })()}
-                  </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mb-4">
-                   <div className={`p-4 rounded-xl border text-center ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-100'}`}>
-                      <p className="text-[8px] font-black uppercase text-slate-400">Est. Daily Gain</p>
-                      <p className="text-lg font-black text-indigo-400">+${Math.min((currentUser?.walletBalance || 0) * config.dailyInterestRate, 10).toFixed(2)}</p>
-                   </div>
-                   <div className={`p-4 rounded-xl border text-center ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-100'}`}>
-                      <p className="text-[8px] font-black uppercase text-slate-400">Max Daily Cap</p>
-                      <p className="text-lg font-black text-slate-500">$10.00</p>
-                   </div>
-              </div>
-
-              <p className="text-[9px] text-slate-500 text-center leading-relaxed px-2">
-                 Funds in your main wallet automatically enter the Vault Session. Interest is calculated every 24 hours based on the lowest balance held during the cycle.
-              </p>
-              
-              <button onClick={() => { setShowVaultModal(false); setShowTopupModal(true); }} className="w-full mt-6 bg-indigo-600 text-white py-4 rounded-2xl font-black text-xs uppercase shadow-xl hover:scale-105 transition-transform">Add Funds to Vault</button>
            </div>
         </div>
       )}

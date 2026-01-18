@@ -24,6 +24,7 @@ export interface User {
   country?: string;
   profilePicture?: string;
   walletBalance: number;
+  vaultBalance: number; // Funds staked in vault
   isBanned: boolean;
   isFrozen: boolean;
   isCreator?: boolean;
